@@ -21,14 +21,22 @@ fn shortest_sequence(barcode: &str) -> usize {
 }
 
 fn main() {
+    let mut joined_barcode = String::new();
     let sum: usize = std::io::stdin()
         .lock()
         .lines()
         .map_while(Result::ok)
         .filter(|line| !line.is_empty())
-        .map(|barcode| shortest_sequence(&barcode))
+        .map(|barcode| {
+            joined_barcode.push_str(&barcode);
+            shortest_sequence(&barcode)
+        })
         .sum();
     println!("total instructions: {}", sum);
+    println!(
+        "total of joined barcode: {}",
+        shortest_sequence(&joined_barcode)
+    );
 }
 
 #[cfg(test)]
