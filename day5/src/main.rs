@@ -12,25 +12,20 @@ enum Button {
 }
 
 impl Button {
-    fn handle(&self, value: &str) -> String {
-        let mut value = String::from(value);
-        match self {
-            Self::Append(x) => {
-                if &value == "0" {
-                    value.pop();
-                }
-                value.push_str(&format!("{x}"));
-            }
-            Self::Mul(x) => value = format!("{}", value.parse::<usize>().unwrap() * x),
-            Self::Div(x) => value = format!("{}", value.parse::<usize>().unwrap() / x),
-            Self::Substitute { from, to } => value = value.replace(*from, &to.to_string()),
-            Self::Oct => value = format!("{:o}", value.parse::<usize>().unwrap()),
-            Self::Bksp => {
-                value.pop();
-                if value.is_empty() {
-                    value.push('0');
-                }
-            }
+    fn handle(&self, orig_value: usize) -> usize {
+        let value = match self {
+            Self::Append(x) => (orig_value * 10) + x,
+            Self::Mul(x) => orig_value * x,
+            Self::Div(x) => orig_value / x,
+            Self::Substitute { from, to } => format!("{}", orig_value)
+                .replace(*from, &to.to_string())
+                .parse::<usize>()
+                .unwrap(),
+            Self::Oct => format!("{:o}", orig_value).parse::<usize>().unwrap(),
+            Self::Bksp => orig_value / 10,
+        };
+        if value >= 10_000 {
+            return orig_value;
         }
         value
     }
@@ -123,15 +118,15 @@ fn parse_buttons(line: &str) -> Vec<Button> {
 }
 
 fn try_buttons(buttons: Vec<Button>) -> usize {
-    let mut value = String::from("0");
+    let mut value = 0;
     for button in buttons {
-        value = button.handle(&value);
+        value = button.handle(value);
     }
-    value.parse::<usize>().unwrap()
+    value
 }
 
 fn try_button_permutations(
-    buttons: Vec<Button>,
+    buttons: &Vec<Button>,
     starting_length: usize,
     max_length: usize,
 ) -> BTreeSet<usize> {
@@ -144,16 +139,44 @@ fn try_button_permutations(
         })
 }
 
+fn try_every_button_permutation(buttons: &Vec<Button>) -> BTreeSet<usize> {
+    let mut prev_reached: BTreeSet<usize> = BTreeSet::new();
+    let mut most_recent_new: BTreeSet<usize> = BTreeSet::new();
+    prev_reached.insert(0);
+    most_recent_new.insert(0);
+    loop {
+        if most_recent_new.is_empty() {
+            return prev_reached;
+        }
+        let mut new_found: BTreeSet<usize> = BTreeSet::new();
+        for val in most_recent_new {
+            for button in buttons {
+                let new_val = button.handle(val);
+                if prev_reached.insert(new_val) {
+                    new_found.insert(new_val);
+                }
+            }
+        }
+        most_recent_new = new_found;
+    }
+}
+
 fn main() {
     let buttons = parse_buttons(&get_line(std::io::stdin().lock()));
-    let sum: usize = try_button_permutations(buttons, 0, 3).iter().sum();
-    println!("sum of all reachable numbers: {}", sum);
+    let sum: usize = try_button_permutations(&buttons, 0, 3).iter().sum();
+    println!("sum of all reachable numbers after 3 presses: {}", sum);
+    let sum: usize = try_every_button_permutation(&buttons).iter().sum();
+    println!(
+        "sum of all reachable numbers after any presses (ignoring values over 4 digits): {}",
+        sum
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{
-        get_line, parse_buttons, try_button_permutations, try_buttons, Button, Permutations,
+        get_line, parse_buttons, try_button_permutations, try_buttons,
+        try_every_button_permutation, Button, Permutations,
     };
     use std::str::FromStr;
 
@@ -175,29 +198,23 @@ mod tests {
 
     #[test]
     fn test_button_append() {
-        for (input, button, expected) in vec![
-            ("0", Button::Append(3), "3"),
-            ("3", Button::Append(3), "33"),
-        ] {
+        for (input, button, expected) in vec![(0, Button::Append(3), 3), (3, Button::Append(3), 33)]
+        {
             assert_eq!(button.handle(input), expected);
         }
     }
 
     #[test]
     fn test_button_mul() {
-        for (input, button, expected) in vec![
-            ("0", Button::Mul(11), "0"),
-            ("123", Button::Mul(11), "1353"),
-        ] {
+        for (input, button, expected) in vec![(0, Button::Mul(11), 0), (123, Button::Mul(11), 1353)]
+        {
             assert_eq!(button.handle(input), expected);
         }
     }
 
     #[test]
     fn test_button_div() {
-        for (input, button, expected) in
-            vec![("118", Button::Div(7), "16"), ("16", Button::Div(7), "2")]
-        {
+        for (input, button, expected) in vec![(118, Button::Div(7), 16), (16, Button::Div(7), 2)] {
             assert_eq!(button.handle(input), expected);
         }
     }
@@ -205,8 +222,8 @@ mod tests {
     #[test]
     fn test_button_substitute() {
         for (input, button, expected) in vec![
-            ("101", Button::Substitute { from: '1', to: '8' }, "808"),
-            ("0", Button::Substitute { from: '0', to: '8' }, "8"),
+            (101, Button::Substitute { from: '1', to: '8' }, 808),
+            (0, Button::Substitute { from: '0', to: '8' }, 8),
         ] {
             assert_eq!(button.handle(input), expected);
         }
@@ -214,9 +231,7 @@ mod tests {
 
     #[test]
     fn test_button_oct() {
-        for (input, button, expected) in
-            vec![("123", Button::Oct, "173"), ("173", Button::Oct, "255")]
-        {
+        for (input, button, expected) in vec![(123, Button::Oct, 173), (173, Button::Oct, 255)] {
             assert_eq!(button.handle(input), expected);
         }
     }
@@ -224,9 +239,9 @@ mod tests {
     #[test]
     fn test_button_bksp() {
         for (input, button, expected) in vec![
-            ("26", Button::Bksp, "2"),
-            ("2", Button::Bksp, "0"),
-            ("0", Button::Bksp, "0"),
+            (26, Button::Bksp, 2),
+            (2, Button::Bksp, 0),
+            (0, Button::Bksp, 0),
         ] {
             assert_eq!(button.handle(input), expected);
         }
@@ -407,7 +422,7 @@ mod tests {
     #[test]
     fn test_try_button_permutations() {
         let buttons = parse_buttons(EXAMPLE_INPUT);
-        let result = try_button_permutations(buttons, 0, 3);
+        let result = try_button_permutations(&buttons, 0, 3);
         assert_eq!(
             result.iter().cloned().collect::<Vec<usize>>(),
             vec![
@@ -415,5 +430,12 @@ mod tests {
                 999
             ],
         );
+    }
+
+    #[test]
+    fn test_try_every_button_permutation() {
+        let buttons = parse_buttons(EXAMPLE_INPUT);
+        let result = try_every_button_permutation(&buttons);
+        assert_eq!(result.iter().sum::<usize>(), 35332647);
     }
 }
